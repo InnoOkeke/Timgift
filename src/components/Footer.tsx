@@ -147,7 +147,7 @@ export default function Footer() {
                 <div className="container" style={{ paddingTop: "16px", paddingBottom: "16px" }}>
                     <div className="footer-bottom-bar">
                         <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                            &copy; {currentYear} TIMGIFT01 TECHNOLOGIES. All rights reserved.
+                            &copy; {currentYear} TIMGIFT TECHNOLOGIES LTD. All rights reserved.
                         </p>
                         <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                             A product of Mofets Computers
