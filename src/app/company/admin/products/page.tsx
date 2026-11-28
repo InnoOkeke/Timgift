@@ -14,6 +14,7 @@ export default function AdminProducts() {
     const [selectedStatus, setSelectedStatus] = useState("ALL");
     const [deleteModalId, setDeleteModalId] = useState<number | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [togglingId, setTogglingId] = useState<number | null>(null);
     const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
     const { showToast } = useToast();
 
@@ -54,7 +55,7 @@ export default function AdminProducts() {
 
     const fetchProducts = async () => {
         try {
-            const res = await fetch('/api/products');
+            const res = await fetch('/api/products?includeUnlisted=true');
             if (res.ok) {
                 const data = await res.json();
                 setProducts(data);
@@ -63,6 +64,32 @@ export default function AdminProducts() {
             console.error("Fetch Products Error:", error);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleToggleListed = async (product: Product) => {
+        const nextListed = product.isListed === false ? true : false;
+        setTogglingId(product.id);
+        try {
+            const res = await fetch(`/api/products/${product.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ isListed: nextListed }),
+            });
+            if (res.ok) {
+                setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, isListed: nextListed } : p)));
+                showToast(
+                    nextListed ? `"${product.name}" listed on storefront` : `"${product.name}" unlisted from storefront`,
+                    "success"
+                );
+            } else {
+                showToast("Failed to update listing visibility", "error");
+            }
+        } catch (error) {
+            console.error("Toggle Listed Error:", error);
+            showToast("Failed to update listing visibility", "error");
+        } finally {
+            setTogglingId(null);
         }
     };
 
@@ -104,8 +131,11 @@ export default function AdminProducts() {
                 pCat === selectedCategory.toUpperCase();
 
             const matchesStatus =
-                selectedStatus === "ALL" ||
-                p.status === selectedStatus;
+                selectedStatus === "ALL"
+                    ? true
+                    : selectedStatus === "UNLISTED"
+                    ? p.isListed === false
+                    : p.status === selectedStatus;
 
             return matchesSearch && matchesCategory && matchesStatus;
         });
@@ -132,7 +162,9 @@ export default function AdminProducts() {
                             </span>
                             <span style={{ color: "var(--border-strong)", fontSize: "11px" }}>•</span>
                             <span style={{ fontSize: "11px", fontWeight: "700", padding: "2px 8px", borderRadius: "9999px", backgroundColor: "rgba(22, 163, 74, 0.1)", color: "#16A34A", border: "1px solid rgba(22, 163, 74, 0.2)" }}>
-                                {products.length} Gadgets Listed
+                                {products.filter(p => p.isListed === false).length > 0
+                                    ? `${products.filter(p => p.isListed !== false).length} Listed • ${products.filter(p => p.isListed === false).length} Unlisted`
+                                    : `${products.length} Gadgets Listed`}
                             </span>
                         </div>
                         <h1
@@ -735,6 +767,7 @@ export default function AdminProducts() {
                                     { id: "ALL", label: "All Items" },
                                     { id: "IN_STOCK", label: "In Stock" },
                                     { id: "PRE_ORDER", label: "Pre-Order" },
+                                    { id: "UNLISTED", label: "Unlisted" },
                                 ].map((status) => {
                                     const isSelected = selectedStatus === status.id;
                                     return (
@@ -884,7 +917,12 @@ export default function AdminProducts() {
                                     {/* Product Studio Image Showcase (Restrained, elegant height) */}
                                     <div
                                         className="relative w-full overflow-hidden border-b flex items-center justify-center p-4"
-                                        style={{ height: "175px", borderColor: "var(--border)", backgroundColor: "var(--bg)" }}
+                                        style={{
+                                            height: "175px",
+                                            borderColor: "var(--border)",
+                                            backgroundColor: "var(--bg)",
+                                            opacity: product.isListed === false ? 0.65 : 1,
+                                        }}
                                     >
                                         <Link href={`/company/admin/products/${product.id}`} className="w-full h-full flex items-center justify-center">
                                             <img
@@ -895,8 +933,13 @@ export default function AdminProducts() {
                                             />
                                         </Link>
 
-                                        {/* Promotional Badges */}
+                                        {/* Promotional & Visibility Badges */}
                                         <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-10">
+                                            {product.isListed === false && (
+                                                <span className="px-2.5 py-1 rounded-md bg-slate-700 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
+                                                    Unlisted
+                                                </span>
+                                            )}
                                             {product.featured && (
                                                 <span className="px-2.5 py-1 rounded-md bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
                                                     ★ Featured
@@ -975,7 +1018,7 @@ export default function AdminProducts() {
                                 </div>
 
                                 {/* Product Card Action Buttons (Clear, Spacious & Explicit) */}
-                                <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", backgroundColor: "var(--bg)", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                                <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", backgroundColor: "var(--bg)", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }}>
                                     {/* Edit Button */}
                                     <Link
                                         href={`/company/admin/products/${product.id}`}
@@ -983,7 +1026,7 @@ export default function AdminProducts() {
                                             display: "inline-flex",
                                             alignItems: "center",
                                             justifyContent: "center",
-                                            gap: "6px",
+                                            gap: "5px",
                                             height: "36px",
                                             borderRadius: "10px",
                                             fontSize: "12px",
@@ -1005,11 +1048,45 @@ export default function AdminProducts() {
                                             e.currentTarget.style.borderColor = "var(--border)";
                                         }}
                                     >
-                                        <svg style={{ width: "14px", height: "14px", color: "#16A34A", flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg style={{ width: "13px", height: "13px", color: "#16A34A", flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                                         </svg>
                                         <span>Edit</span>
                                     </Link>
+
+                                    {/* Unlist / List Toggle Button */}
+                                    <button
+                                        type="button"
+                                        disabled={togglingId === product.id}
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            handleToggleListed(product);
+                                        }}
+                                        style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            gap: "5px",
+                                            height: "36px",
+                                            borderRadius: "10px",
+                                            fontSize: "12px",
+                                            fontWeight: "700",
+                                            border: product.isListed === false
+                                                ? "1px solid rgba(22, 163, 74, 0.35)"
+                                                : "1px solid rgba(245, 158, 11, 0.35)",
+                                            backgroundColor: product.isListed === false
+                                                ? "rgba(22, 163, 74, 0.1)"
+                                                : "rgba(245, 158, 11, 0.1)",
+                                            color: product.isListed === false ? "#16A34A" : "#D97706",
+                                            cursor: togglingId === product.id ? "wait" : "pointer",
+                                            opacity: togglingId === product.id ? 0.6 : 1,
+                                            transition: "all 0.15s ease",
+                                        }}
+                                        title={product.isListed === false ? "Show on storefront" : "Hide from storefront"}
+                                    >
+                                        <span>{product.isListed === false ? "List" : "Unlist"}</span>
+                                    </button>
 
                                     {/* Highly Visible Red Delete Button (Luxury Ruby Gradient) */}
                                     <button
@@ -1023,7 +1100,7 @@ export default function AdminProducts() {
                                             display: "inline-flex",
                                             alignItems: "center",
                                             justifyContent: "center",
-                                            gap: "6px",
+                                            gap: "5px",
                                             height: "36px",
                                             borderRadius: "10px",
                                             fontSize: "12px",
@@ -1045,7 +1122,7 @@ export default function AdminProducts() {
                                         }}
                                         title={`Delete ${product.name}`}
                                     >
-                                        <svg style={{ width: "14px", height: "14px", flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg style={{ width: "13px", height: "13px", flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                         </svg>
                                         <span>Delete</span>
@@ -1088,6 +1165,7 @@ export default function AdminProducts() {
                                                             {product.name}
                                                         </Link>
                                                         <div className="flex items-center gap-2 mt-0.5">
+                                                            {product.isListed === false && <span className="text-[10px] font-bold text-slate-500">● Unlisted</span>}
                                                             {product.featured && <span className="text-[10px] font-bold text-amber-500">★ Featured</span>}
                                                             {product.limitedTimeDeal && <span className="text-[10px] font-bold text-rose-500">🔥 Deal</span>}
                                                         </div>
@@ -1125,6 +1203,22 @@ export default function AdminProducts() {
                                             </td>
                                             <td className="py-4 px-6 text-right">
                                                 <div className="flex items-center justify-end gap-2.5">
+                                                    <button
+                                                        type="button"
+                                                        disabled={togglingId === product.id}
+                                                        onClick={() => handleToggleListed(product)}
+                                                        className="px-3 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                                                        style={{
+                                                            borderColor: product.isListed === false ? "rgba(22, 163, 74, 0.35)" : "rgba(245, 158, 11, 0.35)",
+                                                            backgroundColor: product.isListed === false ? "rgba(22, 163, 74, 0.1)" : "rgba(245, 158, 11, 0.1)",
+                                                            color: product.isListed === false ? "#16A34A" : "#D97706",
+                                                            opacity: togglingId === product.id ? 0.6 : 1,
+                                                        }}
+                                                        title={product.isListed === false ? "Show on storefront" : "Hide from storefront"}
+                                                    >
+                                                        <span>{product.isListed === false ? "List" : "Unlist"}</span>
+                                                    </button>
+
                                                     <Link
                                                         href={`/company/admin/products/${product.id}`}
                                                         className="px-3.5 py-1.5 rounded-xl border text-xs font-bold hover:bg-black/5 dark:hover:bg-white/5 transition-all flex items-center gap-1.5 shadow-xs"

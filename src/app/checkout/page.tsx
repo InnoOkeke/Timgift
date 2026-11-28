@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Invoice from "@/components/Invoice";
@@ -9,8 +9,22 @@ import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/Toast";
 
 export default function CheckoutPage() {
-    const { items, totalAmount, updateQuantity, removeFromCart, clearCart } = useCart();
+    const {
+        items,
+        totalAmount,
+        updateQuantity,
+        removeFromCart,
+        removeUnavailableItems,
+        validateCart,
+        isValidating,
+        hasUnavailableItems,
+        unavailableCount,
+    } = useCart();
     const { showToast } = useToast();
+
+    useEffect(() => {
+        validateCart();
+    }, [validateCart]);
 
     const [formData, setFormData] = useState({
         firstName: "",
@@ -33,14 +47,34 @@ export default function CheckoutPage() {
 
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    const availableItems = items.filter((i) => !i.unavailableReason);
+
     const handlePaystackPayment = async () => {
-        if (!formData.firstName || !formData.lastName || !formData.email || !formData.phone || !formData.address || !formData.city || !formData.state || items.length === 0) {
+        if (!formData.firstName || !formData.lastName || !formData.email || !formData.phone || !formData.address || !formData.city || !formData.state || availableItems.length === 0) {
             showToast("Please fill in all required fields.", "error");
             return;
         }
 
         setIsSubmitting(true);
         try {
+            const validation = await validateCart();
+            if (!validation.valid || validation.hasUnavailable) {
+                showToast("Some items in your cart are out of stock or no longer available. Please remove them to continue.", "error");
+                return;
+            }
+            if (validation.adjustedCount > 0) {
+                showToast("Some item quantities were updated to match available stock. Please review your total and try again.", "error");
+                return;
+            }
+
+            const payableItems = validation.items.filter((i) => !i.unavailableReason);
+            if (payableItems.length === 0) {
+                showToast("Your cart has no available items to pay for.", "error");
+                return;
+            }
+
+            const freshTotal = payableItems.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
+
             const res = await fetch("/api/payment/initialize", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -49,14 +83,14 @@ export default function CheckoutPage() {
                     customerEmail: formData.email,
                     customerPhone: formData.phone,
                     customerAddress: fullAddress,
-                    items: items.map(i => ({
+                    items: payableItems.map(i => ({
                         id: i.product.id,
                         name: i.product.name,
                         price: i.product.price,
                         quantity: i.quantity,
                         media: i.product.media,
                     })),
-                    totalAmount: totalAmount,
+                    totalAmount: freshTotal,
                 }),
             });
 
@@ -64,6 +98,9 @@ export default function CheckoutPage() {
 
             if (!res.ok) {
                 showToast(data.error || "Failed to initialize payment.", "error");
+                if (data.code === "CART_INVALID") {
+                    await validateCart();
+                }
                 return;
             }
 
@@ -77,7 +114,69 @@ export default function CheckoutPage() {
         }
     };
 
-    const isFormValid = formData.firstName && formData.lastName && formData.email && formData.phone && formData.address && formData.city && formData.state && items.length > 0 && !isSubmitting;
+    const handleWhatsAppCheckout = async () => {
+        if (!formData.firstName || !formData.lastName || !formData.email || !formData.phone || !formData.address || !formData.city || !formData.state || availableItems.length === 0) {
+            showToast("Please fill in all required fields.", "error");
+            return;
+        }
+
+        setIsSubmitting(true);
+        try {
+            const validation = await validateCart();
+            if (!validation.valid || validation.hasUnavailable) {
+                showToast("Some items in your cart are out of stock or no longer available. Please remove them to continue.", "error");
+                return;
+            }
+            if (validation.adjustedCount > 0) {
+                showToast("Some item quantities were updated to match available stock. Please review your total and try again.", "error");
+                return;
+            }
+
+            const payableItems = validation.items.filter((i) => !i.unavailableReason);
+            if (payableItems.length === 0) {
+                showToast("Your cart has no available items to order.", "error");
+                return;
+            }
+
+            const freshTotal = payableItems.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
+            const orderLines = payableItems.map(i =>
+                `• ${i.product.name} x${i.quantity} — ₦${(i.product.price * i.quantity).toLocaleString()}`
+            ).join("\n");
+
+            const message = encodeURIComponent(
+                `Hi TimGift! 👋 I'd like to place an order:\n\n` +
+                `${orderLines}\n\n` +
+                `*Total: ₦${freshTotal.toLocaleString()}*\n\n` +
+                `📦 Delivery details:\n` +
+                `Name: ${fullName || "(not filled yet)"}\n` +
+                `Phone: ${formData.phone || "(not filled yet)"}\n` +
+                `Address: ${fullAddress || "(not filled yet)"}\n\n` +
+                `Please confirm availability and payment details. Thank you!`
+            );
+
+            const whatsappUrl = `https://wa.me/2348090529117?text=${message}`;
+            window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+        } catch (error) {
+            console.error("WhatsApp checkout error:", error);
+            showToast("Something went wrong. Please try again.", "error");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const isFormValid = Boolean(
+        formData.firstName &&
+        formData.lastName &&
+        formData.email &&
+        formData.phone &&
+        formData.address &&
+        formData.city &&
+        formData.state &&
+        availableItems.length > 0 &&
+        !hasUnavailableItems &&
+        !isValidating &&
+        !isSubmitting
+    );
 
     // Apple-inspired input styles
     const inputStyle: React.CSSProperties = {
@@ -196,10 +295,59 @@ export default function CheckoutPage() {
                                     <h3 style={sectionTitleStyle}>
                                         Cart Items ({items.length})
                                     </h3>
+
+                                    {hasUnavailableItems && (
+                                        <div style={{
+                                            padding: '14px 16px',
+                                            borderRadius: '14px',
+                                            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                                            border: '1px solid rgba(239, 68, 68, 0.25)',
+                                            marginBottom: '16px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: '12px',
+                                            flexWrap: 'wrap',
+                                        }}>
+                                            <div>
+                                                <p style={{ fontSize: '13px', fontWeight: 700, color: '#EF4444', margin: '0 0 2px 0' }}>
+                                                    Unavailable items in your cart ({unavailableCount})
+                                                </p>
+                                                <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
+                                                    Some items are out of stock or no longer listed. Remove them to proceed with payment.
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={removeUnavailableItems}
+                                                style={{
+                                                    padding: '8px 14px',
+                                                    borderRadius: '10px',
+                                                    backgroundColor: '#EF4444',
+                                                    color: 'white',
+                                                    fontSize: '12px',
+                                                    fontWeight: 700,
+                                                    border: 'none',
+                                                    cursor: 'pointer',
+                                                    whiteSpace: 'nowrap',
+                                                }}
+                                            >
+                                                Remove Unavailable Items
+                                            </button>
+                                        </div>
+                                    )}
+
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                         {items.map((item) => {
                                             const fallbackImage = "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=100&h=100&fit=crop";
                                             const imageUrl = item.product.media?.[0]?.url || fallbackImage;
+                                            const isUnavailable = Boolean(item.unavailableReason);
+                                            const unavailableLabel = item.unavailableReason === 'OUT_OF_STOCK'
+                                                ? 'Out of Stock'
+                                                : 'No Longer Available';
+                                            const isAtStockLimit =
+                                                item.product.status === 'IN_STOCK' &&
+                                                item.quantity >= item.product.stockQuantity;
 
                                             return (
                                                 <div
@@ -211,7 +359,9 @@ export default function CheckoutPage() {
                                                         padding: '12px',
                                                         borderRadius: '14px',
                                                         backgroundColor: 'var(--bg)',
-                                                        border: '1px solid var(--border)',
+                                                        border: isUnavailable
+                                                            ? '1px solid rgba(239, 68, 68, 0.35)'
+                                                            : '1px solid var(--border)',
                                                     }}
                                                 >
                                                     {/* Product Image */}
@@ -221,7 +371,9 @@ export default function CheckoutPage() {
                                                         borderRadius: '10px',
                                                         overflow: 'hidden',
                                                         flexShrink: 0,
-                                                        backgroundColor: '#f8f8f8'
+                                                        backgroundColor: '#f8f8f8',
+                                                        opacity: isUnavailable ? 0.55 : 1,
+                                                        filter: isUnavailable ? 'grayscale(0.6)' : 'none',
                                                     }}>
                                                         <img
                                                             src={imageUrl}
@@ -239,7 +391,7 @@ export default function CheckoutPage() {
                                                         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
                                                             <div style={{ minWidth: 0 }}>
                                                                 <h3 style={{
-                                                                    color: 'var(--text)',
+                                                                    color: isUnavailable ? 'var(--text-muted)' : 'var(--text)',
                                                                     fontWeight: 600,
                                                                     fontSize: '14px',
                                                                     overflow: 'hidden',
@@ -249,12 +401,40 @@ export default function CheckoutPage() {
                                                                 }}>
                                                                     {item.product.name}
                                                                 </h3>
-                                                                <p style={{ color: 'var(--primary)', fontSize: '13px', fontWeight: 600 }}>
-                                                                    ₦{item.product.price.toLocaleString()}
-                                                                </p>
-                                                                <p style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>
-                                                                    Subtotal: ₦{(item.product.price * item.quantity).toLocaleString()}
-                                                                </p>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                                    <p style={{
+                                                                        color: isUnavailable ? 'var(--text-muted)' : 'var(--primary)',
+                                                                        fontSize: '13px',
+                                                                        fontWeight: 600,
+                                                                        textDecoration: isUnavailable ? 'line-through' : 'none',
+                                                                        margin: 0,
+                                                                    }}>
+                                                                        ₦{item.product.price.toLocaleString()}
+                                                                    </p>
+                                                                    {isUnavailable && (
+                                                                        <span style={{
+                                                                            padding: '2px 8px',
+                                                                            borderRadius: '9999px',
+                                                                            fontSize: '10px',
+                                                                            fontWeight: 700,
+                                                                            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                                                            color: '#EF4444',
+                                                                            border: '1px solid rgba(239, 68, 68, 0.25)',
+                                                                        }}>
+                                                                            {unavailableLabel}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {!isUnavailable && (
+                                                                    <p style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>
+                                                                        Subtotal: ₦{(item.product.price * item.quantity).toLocaleString()}
+                                                                    </p>
+                                                                )}
+                                                                {!isUnavailable && item.adjustedFromStock && (
+                                                                    <p style={{ color: '#D97706', fontSize: '11px', fontWeight: 600, marginTop: '3px' }}>
+                                                                        Only {item.product.stockQuantity} in stock — quantity adjusted
+                                                                    </p>
+                                                                )}
                                                             </div>
                                                             {/* Remove Button */}
                                                             <button
@@ -277,6 +457,24 @@ export default function CheckoutPage() {
                                                         </div>
 
                                                         {/* Quantity Controls */}
+                                                        {isUnavailable ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => removeFromCart(item.product.id)}
+                                                                style={{
+                                                                    padding: '6px 12px',
+                                                                    borderRadius: '8px',
+                                                                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                                                                    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                                                                    color: '#EF4444',
+                                                                    fontSize: '12px',
+                                                                    fontWeight: 700,
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            >
+                                                                Remove unavailable item
+                                                            </button>
+                                                        ) : (
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                             <button
                                                                 onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
@@ -301,14 +499,17 @@ export default function CheckoutPage() {
                                                                 {item.quantity}
                                                             </span>
                                                             <button
-                                                                onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                                                                onClick={() => !isAtStockLimit && updateQuantity(item.product.id, item.quantity + 1)}
+                                                                disabled={isAtStockLimit}
+                                                                title={isAtStockLimit ? `Max available (${item.product.stockQuantity})` : 'Add one more'}
                                                                 style={{
                                                                     width: '28px', height: '28px',
                                                                     borderRadius: '7px',
                                                                     border: '1px solid var(--border)',
                                                                     background: 'var(--bg-secondary)',
-                                                                    color: 'var(--text)',
-                                                                    cursor: 'pointer',
+                                                                    color: isAtStockLimit ? 'var(--text-muted)' : 'var(--text)',
+                                                                    cursor: isAtStockLimit ? 'not-allowed' : 'pointer',
+                                                                    opacity: isAtStockLimit ? 0.45 : 1,
                                                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                                     fontSize: '16px', fontWeight: 500,
                                                                 }}
@@ -316,6 +517,7 @@ export default function CheckoutPage() {
                                                                 +
                                                             </button>
                                                         </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                             );
@@ -490,7 +692,7 @@ export default function CheckoutPage() {
                                 <Invoice
                                     customerName={fullName}
                                     customerAddress={fullAddress}
-                                    items={items}
+                                    items={availableItems}
                                     totalAmount={totalAmount}
                                 />
 
@@ -573,72 +775,58 @@ export default function CheckoutPage() {
                                 </div>
 
                                 {/* WhatsApp Checkout */}
-                                {(() => {
-                                    const orderLines = items.map(i =>
-                                        `• ${i.product.name} x${i.quantity} — ₦${(i.product.price * i.quantity).toLocaleString()}`
-                                    ).join("\n");
+                                <button
+                                    type="button"
+                                    onClick={handleWhatsAppCheckout}
+                                    disabled={!isFormValid || isSubmitting}
+                                    style={{
+                                        width: '100%',
+                                        padding: '16px 32px',
+                                        fontSize: '15px',
+                                        fontWeight: 600,
+                                        backgroundColor: isFormValid ? '#25D366' : 'var(--border)',
+                                        color: isFormValid ? 'white' : 'var(--text-muted)',
+                                        border: 'none',
+                                        borderRadius: '14px',
+                                        cursor: isFormValid ? 'pointer' : 'not-allowed',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '12px',
+                                        transition: 'all 0.2s ease',
+                                        boxShadow: isFormValid ? '0 4px 20px rgba(37, 211, 102, 0.25)' : 'none',
+                                    }}
+                                    onMouseEnter={(e) => {
+                                        if (isFormValid) {
+                                            e.currentTarget.style.transform = 'translateY(-2px)';
+                                            e.currentTarget.style.boxShadow = '0 8px 30px rgba(37, 211, 102, 0.35)';
+                                            e.currentTarget.style.backgroundColor = '#20c45a';
+                                        }
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.style.transform = 'translateY(0)';
+                                        e.currentTarget.style.boxShadow = isFormValid ? '0 4px 20px rgba(37, 211, 102, 0.25)' : 'none';
+                                        e.currentTarget.style.backgroundColor = isFormValid ? '#25D366' : 'var(--border)';
+                                    }}
+                                >
+                                    {/* WhatsApp Icon */}
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
+                                    </svg>
+                                    <span>Order via WhatsApp</span>
+                                </button>
 
-                                    const message = encodeURIComponent(
-                                        `Hi TimGift! 👋 I'd like to place an order:\n\n` +
-                                        `${orderLines}\n\n` +
-                                        `*Total: ₦${totalAmount.toLocaleString()}*\n\n` +
-                                        `📦 Delivery details:\n` +
-                                        `Name: ${fullName || "(not filled yet)"}\n` +
-                                        `Phone: ${formData.phone || "(not filled yet)"}\n` +
-                                        `Address: ${fullAddress || "(not filled yet)"}\n\n` +
-                                        `Please confirm availability and payment details. Thank you!`
-                                    );
-
-                                    const whatsappUrl = `https://wa.me/2348090529117?text=${message}`;
-
-                                    return (
-                                        <a
-                                            href={isFormValid ? whatsappUrl : undefined}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={(e) => {
-                                                if (!isFormValid) e.preventDefault();
-                                            }}
-                                            style={{
-                                                width: '100%',
-                                                padding: '16px 32px',
-                                                fontSize: '15px',
-                                                fontWeight: 600,
-                                                backgroundColor: isFormValid ? '#25D366' : 'var(--border)',
-                                                color: isFormValid ? 'white' : 'var(--text-muted)',
-                                                border: 'none',
-                                                borderRadius: '14px',
-                                                cursor: isFormValid ? 'pointer' : 'not-allowed',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                gap: '12px',
-                                                transition: 'all 0.2s ease',
-                                                boxShadow: isFormValid ? '0 4px 20px rgba(37, 211, 102, 0.25)' : 'none',
-                                                textDecoration: 'none',
-                                                pointerEvents: isFormValid ? 'auto' : 'none',
-                                            }}
-                                            onMouseEnter={(e) => {
-                                                if (isFormValid) {
-                                                    e.currentTarget.style.transform = 'translateY(-2px)';
-                                                    e.currentTarget.style.boxShadow = '0 8px 30px rgba(37, 211, 102, 0.35)';
-                                                    e.currentTarget.style.backgroundColor = '#20c45a';
-                                                }
-                                            }}
-                                            onMouseLeave={(e) => {
-                                                e.currentTarget.style.transform = 'translateY(0)';
-                                                e.currentTarget.style.boxShadow = isFormValid ? '0 4px 20px rgba(37, 211, 102, 0.25)' : 'none';
-                                                e.currentTarget.style.backgroundColor = isFormValid ? '#25D366' : 'var(--border)';
-                                            }}
-                                        >
-                                            {/* WhatsApp Icon */}
-                                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                                                <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-                                            </svg>
-                                            <span>Order via WhatsApp</span>
-                                        </a>
-                                    );
-                                })()}
+                                {hasUnavailableItems && (
+                                    <p style={{
+                                        textAlign: 'center',
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        color: '#EF4444',
+                                        margin: '4px 0 0 0',
+                                    }}>
+                                        Remove unavailable items from your cart to enable checkout.
+                                    </p>
+                                )}
                             </div>
                         </div>
                     )}

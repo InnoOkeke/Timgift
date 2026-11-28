@@ -22,6 +22,13 @@ export async function GET(
             return NextResponse.json({ error: "Product not found" }, { status: 404 });
         }
 
+        if (!product.isListed) {
+            const isAdmin = (await requireAdminSession()) === null;
+            if (!isAdmin) {
+                return NextResponse.json({ error: "Product not found" }, { status: 404 });
+            }
+        }
+
         return NextResponse.json({
             ...product,
             category: normaliseCategory(product.category),
@@ -49,7 +56,7 @@ export async function PUT(
         }
 
         const body = await request.json();
-        const { name, description, price, category, status, media, stockQuantity, featured, limitedTimeDeal } = body;
+        const { name, description, price, category, status, media, stockQuantity, featured, limitedTimeDeal, isListed } = body;
 
         const parsedPrice = parseFloat(price);
         const parsedStock = parseInt(stockQuantity);
@@ -73,6 +80,7 @@ export async function PUT(
                 stockQuantity: parsedStock,
                 featured: Boolean(featured),
                 limitedTimeDeal: Boolean(limitedTimeDeal),
+                ...(isListed !== undefined ? { isListed: Boolean(isListed) } : {}),
             }
         });
 
@@ -85,6 +93,47 @@ export async function PUT(
     } catch (error) {
         console.error("API PUT Product ID Error:", error);
         return NextResponse.json({ error: "Failed to update product" }, { status: 500 });
+    }
+}
+
+// PATCH /api/products/[id] - Toggle listing visibility (admin only)
+export async function PATCH(
+    request: Request,
+    { params }: { params: Promise<{ id: string }> }
+) {
+    const authError = await requireAdminSession();
+    if (authError) return authError;
+
+    try {
+        const { id } = await params;
+        const numId = parseInt(id);
+        if (isNaN(numId)) {
+            return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+        }
+
+        const body = await request.json();
+        if (typeof body?.isListed !== "boolean") {
+            return NextResponse.json({ error: "isListed boolean is required" }, { status: 400 });
+        }
+
+        const product = await prisma.product.update({
+            where: { id: numId },
+            data: { isListed: body.isListed },
+        });
+
+        revalidatePath('/');
+        revalidatePath('/products');
+        revalidatePath(`/product/${id}`);
+        revalidatePath('/company/admin/products');
+
+        return NextResponse.json({
+            ...product,
+            category: normaliseCategory(product.category),
+            media: product.media ? JSON.parse(product.media) : []
+        });
+    } catch (error) {
+        console.error("API PATCH Product ID Error:", error);
+        return NextResponse.json({ error: "Failed to update listing visibility" }, { status: 500 });
     }
 }
 

@@ -29,17 +29,35 @@ export async function POST(request: Request) {
 
             const product = await prisma.product.findUnique({ where: { id: productId } });
             if (!product) {
-                return NextResponse.json({ error: `Product not found: ${item.id}` }, { status: 400 });
+                return NextResponse.json(
+                    { error: "One or more items in your cart are no longer available.", code: "CART_INVALID" },
+                    { status: 400 }
+                );
+            }
+
+            if (!product.isListed) {
+                return NextResponse.json(
+                    { error: `${product.name} is no longer available.`, code: "CART_INVALID" },
+                    { status: 400 }
+                );
             }
 
             const quantity = Math.max(1, parseInt(item.quantity) || 1);
 
-            // Stock check
-            if (product.status === "IN_STOCK" && product.stockQuantity < quantity) {
-                return NextResponse.json(
-                    { error: `Insufficient stock for ${product.name}. Available: ${product.stockQuantity}` },
-                    { status: 400 }
-                );
+            // Stock check (PRE_ORDER items are exempt from stock limits)
+            if (product.status === "IN_STOCK") {
+                if (product.stockQuantity <= 0) {
+                    return NextResponse.json(
+                        { error: `${product.name} is currently out of stock.`, code: "CART_INVALID" },
+                        { status: 400 }
+                    );
+                }
+                if (product.stockQuantity < quantity) {
+                    return NextResponse.json(
+                        { error: `Insufficient stock for ${product.name}. Available: ${product.stockQuantity}`, code: "CART_INVALID" },
+                        { status: 400 }
+                    );
+                }
             }
 
             serverTotal += product.price * quantity;
@@ -99,6 +117,7 @@ export async function POST(request: Request) {
                 status: "PENDING",
                 paymentStatus: "UNPAID",
                 paymentReference: reference,
+                stockDeducted: false,
             },
         });
 

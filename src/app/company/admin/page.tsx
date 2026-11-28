@@ -42,7 +42,7 @@ export default function AdminDashboard() {
         const fetchDashboardData = async () => {
             try {
                 const [productsRes, ordersRes] = await Promise.all([
-                    fetch('/api/products'),
+                    fetch('/api/products?includeUnlisted=true'),
                     fetch('/api/orders')
                 ]);
 

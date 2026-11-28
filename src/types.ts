@@ -1,5 +1,7 @@
 export type ProductStatus = 'IN_STOCK' | 'PRE_ORDER';
 
+export type CartUnavailableReason = 'DELETED' | 'UNLISTED' | 'OUT_OF_STOCK';
+
 export interface Product {
     id: number;
     name: string;
@@ -12,6 +14,14 @@ export interface Product {
     stockQuantity: number;
     featured?: boolean;
     limitedTimeDeal?: boolean;
+    isListed?: boolean;
+}
+
+export interface CartItem {
+    product: Product;
+    quantity: number;
+    unavailableReason?: CartUnavailableReason;
+    adjustedFromStock?: number;
 }
 
 export interface OrderItem {
@@ -30,6 +40,8 @@ export interface Order {
     items: OrderItem[];
     totalAmount: number;
     status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
+    paymentStatus?: 'UNPAID' | 'PAID';
+    stockDeducted?: boolean;
     createdAt: string;
 }
 

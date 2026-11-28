@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { requireAdminSession } from "@/lib/auth";
+import { deductOrderStock, restoreOrderStock } from "@/lib/inventory";
 
 // GET /api/orders - Fetch all orders (admin only)
 export async function GET() {
@@ -50,49 +52,65 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
         }
 
-        const currentOrder = await prisma.order.findUnique({
-            where: { id: parseInt(id) }
+        let stockChanged = false;
+
+        const result = await prisma.$transaction(async (tx) => {
+            const currentOrder = await tx.order.findUnique({
+                where: { id: parseInt(id) }
+            });
+
+            if (!currentOrder) {
+                return null;
+            }
+
+            let parsedItems: { id?: number | string; quantity?: number | string }[] = [];
+            try {
+                parsedItems = currentOrder.items ? JSON.parse(currentOrder.items) : [];
+            } catch {
+                parsedItems = [];
+            }
+
+            let nextStockDeducted = currentOrder.stockDeducted;
+
+            // Deduct stock when completing an order that wasn't already deducted (e.g. manual/WhatsApp orders)
+            if (status === 'COMPLETED' && currentOrder.status !== 'COMPLETED' && !currentOrder.stockDeducted) {
+                await deductOrderStock(tx, parsedItems);
+                nextStockDeducted = true;
+                stockChanged = true;
+            } else if (status === 'CANCELLED' && currentOrder.status !== 'CANCELLED' && currentOrder.stockDeducted) {
+                // Restore stock when cancelling a previously deducted order
+                await restoreOrderStock(tx, parsedItems);
+                nextStockDeducted = false;
+                stockChanged = true;
+            } else if (
+                currentOrder.status === 'CANCELLED' &&
+                status === 'PENDING' &&
+                currentOrder.paymentStatus === 'PAID' &&
+                !currentOrder.stockDeducted
+            ) {
+                // Re-deduct if a paid cancelled order is restored to PENDING
+                await deductOrderStock(tx, parsedItems);
+                nextStockDeducted = true;
+                stockChanged = true;
+            }
+
+            return tx.order.update({
+                where: { id: parseInt(id) },
+                data: { status, stockDeducted: nextStockDeducted }
+            });
         });
 
-        if (!currentOrder) {
+        if (!result) {
             return NextResponse.json({ error: "Order not found" }, { status: 404 });
         }
 
-        // Handle Inventory Reduction: ONLY when transitioning TO 'COMPLETED'
-        if (status === 'COMPLETED' && currentOrder.status !== 'COMPLETED') {
-            try {
-                const items = JSON.parse(currentOrder.items);
-
-                if (Array.isArray(items) && items.length > 0) {
-                    const updates = items
-                        .filter((item: any) => item && item.id && !isNaN(parseInt(item.id)))
-                        .map((item: any) =>
-                            prisma.product.update({
-                                where: { id: parseInt(item.id) },
-                                data: {
-                                    stockQuantity: {
-                                        decrement: Math.max(0, parseInt(item.quantity) || 0)
-                                    }
-                                }
-                            })
-                        );
-
-                    if (updates.length > 0) {
-                        await prisma.$transaction(updates);
-                    }
-                }
-            } catch (err) {
-                console.error("Critical: Inventory deduction failed for order", id, err);
-                return NextResponse.json({ error: "Inventory update failed." }, { status: 500 });
-            }
+        if (stockChanged) {
+            revalidatePath('/');
+            revalidatePath('/products');
+            revalidatePath('/company/admin/products');
         }
 
-        const updatedOrder = await prisma.order.update({
-            where: { id: parseInt(id) },
-            data: { status }
-        });
-
-        return NextResponse.json(updatedOrder);
+        return NextResponse.json(result);
     } catch (error) {
         console.error("API PATCH Order Error:", error);
         return NextResponse.json({ error: "Failed to update order" }, { status: 500 });

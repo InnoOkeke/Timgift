@@ -224,7 +224,47 @@ export default function ProductCard({ product }: ProductCardProps) {
 
                 {/* Action row */}
                 <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
-                    {!isInCart ? (
+                    {isOutOfStock && isInCart ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", width: "100%" }}>
+                            <span style={{
+                                flex: 1,
+                                height: "36px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "11.5px",
+                                fontWeight: 700,
+                                borderRadius: "7px",
+                                backgroundColor: "rgba(239, 68, 68, 0.08)",
+                                color: "#EF4444",
+                                border: "1px solid rgba(239, 68, 68, 0.25)",
+                            }}>
+                                Out of Stock
+                            </span>
+                            <button
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    removeFromCart(product.id);
+                                    showToast(`${product.name} removed from cart`, "success");
+                                }}
+                                style={{
+                                    height: "36px",
+                                    padding: "0 12px",
+                                    borderRadius: "7px",
+                                    backgroundColor: "#EF4444",
+                                    color: "white",
+                                    fontSize: "12px",
+                                    fontWeight: 700,
+                                    border: "none",
+                                    cursor: "pointer",
+                                    flexShrink: 0,
+                                }}
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    ) : !isInCart ? (
                         <>
                             <Link
                                 href={`/product/${product.id}`}
@@ -339,26 +379,41 @@ export default function ProductCard({ product }: ProductCardProps) {
                                     }}>
                                         {quantity}
                                     </span>
-                                    <button
-                                        onClick={handleIncrement}
-                                        style={{
-                                            width: "22px",
-                                            height: "22px",
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            borderRadius: "4px",
-                                            backgroundColor: "var(--bg)",
-                                            border: "1px solid var(--border)",
-                                            color: "var(--text)",
-                                            cursor: "pointer",
-                                            fontSize: "14px",
-                                            fontWeight: 600,
-                                            flexShrink: 0,
-                                        }}
-                                    >
-                                        +
-                                    </button>
+                                    {(() => {
+                                        const atStockLimit = isInStock && quantity >= product.stockQuantity;
+                                        return (
+                                            <button
+                                                onClick={(e) => {
+                                                    if (atStockLimit) {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                        return;
+                                                    }
+                                                    handleIncrement(e);
+                                                }}
+                                                disabled={atStockLimit}
+                                                title={atStockLimit ? `Max stock (${product.stockQuantity})` : "Add one more"}
+                                                style={{
+                                                    width: "22px",
+                                                    height: "22px",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    borderRadius: "4px",
+                                                    backgroundColor: "var(--bg)",
+                                                    border: "1px solid var(--border)",
+                                                    color: atStockLimit ? "var(--text-muted)" : "var(--text)",
+                                                    cursor: atStockLimit ? "not-allowed" : "pointer",
+                                                    opacity: atStockLimit ? 0.45 : 1,
+                                                    fontSize: "14px",
+                                                    fontWeight: 600,
+                                                    flexShrink: 0,
+                                                }}
+                                            >
+                                                +
+                                            </button>
+                                        );
+                                    })()}
                                 </div>
 
                                 {/* Checkout Button */}

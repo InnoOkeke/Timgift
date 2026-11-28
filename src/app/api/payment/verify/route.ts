@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { deductOrderStock } from "@/lib/inventory";
 
 export async function GET(request: Request) {
     try {
@@ -45,11 +47,38 @@ export async function GET(request: Request) {
             return NextResponse.json({ success: false, message: "Payment amount mismatch" }, { status: 400 });
         }
 
-        // Mark order as paid
-        await prisma.order.update({
-            where: { id: order.id },
-            data: { paymentStatus: "PAID", status: "PENDING" },
+        // Mark order as paid and deduct stock atomically (once per order)
+        let stockDeductedNow = false;
+        await prisma.$transaction(async (tx) => {
+            const claimed = await tx.order.updateMany({
+                where: { id: order.id, paymentStatus: "UNPAID" },
+                data: { paymentStatus: "PAID", status: "PENDING" },
+            });
+
+            if (claimed.count === 0) return;
+
+            if (!order.stockDeducted) {
+                let parsedItems: unknown[] = [];
+                try {
+                    parsedItems = order.items ? JSON.parse(order.items) : [];
+                } catch {
+                    parsedItems = [];
+                }
+
+                await deductOrderStock(tx, parsedItems as { id?: number | string; quantity?: number | string }[]);
+                await tx.order.update({
+                    where: { id: order.id },
+                    data: { stockDeducted: true },
+                });
+                stockDeductedNow = true;
+            }
         });
+
+        if (stockDeductedNow) {
+            revalidatePath("/");
+            revalidatePath("/products");
+            revalidatePath("/company/admin/products");
+        }
 
         return NextResponse.json({ success: true });
     } catch (error) {

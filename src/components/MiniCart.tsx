@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { useCart } from "./CartProvider";
 
@@ -9,7 +10,23 @@ interface MiniCartProps {
 }
 
 export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
-    const { items, removeFromCart, updateQuantity, totalAmount } = useCart();
+    const {
+        items,
+        removeFromCart,
+        updateQuantity,
+        totalAmount,
+        hasUnavailableItems,
+        unavailableCount,
+        removeUnavailableItems,
+        validateCart,
+        isValidating,
+    } = useCart();
+
+    useEffect(() => {
+        if (isOpen && items.length > 0) {
+            validateCart();
+        }
+    }, [isOpen, validateCart]);
 
     if (!isOpen) return null;
 
@@ -107,12 +124,56 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                     </div>
                 ) : (
                     <>
+                        {hasUnavailableItems && (
+                            <div style={{
+                                margin: "12px 12px 0",
+                                padding: "10px 12px",
+                                borderRadius: "8px",
+                                backgroundColor: "rgba(239, 68, 68, 0.08)",
+                                border: "1px solid rgba(239, 68, 68, 0.25)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "8px",
+                            }}>
+                                <span style={{ fontSize: "12px", fontWeight: 600, color: "#EF4444", lineHeight: 1.3 }}>
+                                    {unavailableCount} unavailable item{unavailableCount > 1 ? "s" : ""} in cart
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={removeUnavailableItems}
+                                    style={{
+                                        padding: "4px 8px",
+                                        borderRadius: "6px",
+                                        backgroundColor: "#EF4444",
+                                        color: "white",
+                                        fontSize: "11px",
+                                        fontWeight: 700,
+                                        border: "none",
+                                        cursor: "pointer",
+                                        whiteSpace: "nowrap",
+                                    }}
+                                >
+                                    Remove unavailable
+                                </button>
+                            </div>
+                        )}
+
                         <div style={{
                             flex: 1,
                             overflowY: "auto",
                             padding: "12px",
                         }}>
-                            {items.map((item) => (
+                            {items.map((item) => {
+                                const isUnavailable = Boolean(item.unavailableReason);
+                                const unavailableLabel = item.unavailableReason === "OUT_OF_STOCK"
+                                    ? "Out of Stock"
+                                    : "No Longer Available";
+                                const isAtStockLimit =
+                                    item.product.status === "IN_STOCK" &&
+                                    item.quantity >= item.product.stockQuantity;
+
+                                return (
                                 <div
                                     key={item.product.id}
                                     style={{
@@ -121,6 +182,7 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                         padding: "12px",
                                         borderRadius: "8px",
                                         backgroundColor: "var(--bg-secondary)",
+                                        border: isUnavailable ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid transparent",
                                         marginBottom: "8px",
                                     }}
                                 >
@@ -132,6 +194,8 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                         overflow: "hidden",
                                         flexShrink: 0,
                                         backgroundColor: "#f8f8f8",
+                                        opacity: isUnavailable ? 0.55 : 1,
+                                        filter: isUnavailable ? "grayscale(0.6)" : "none",
                                     }}>
                                         {item.product.media && item.product.media.length > 0 ? (
                                             <img
@@ -168,7 +232,7 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                         <h4 style={{
                                             fontSize: "13px",
                                             fontWeight: 600,
-                                            color: "var(--text)",
+                                            color: isUnavailable ? "var(--text-muted)" : "var(--text)",
                                             margin: "0 0 4px 0",
                                             overflow: "hidden",
                                             textOverflow: "ellipsis",
@@ -177,15 +241,65 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                             {item.product.name}
                                         </h4>
                                         <div style={{
-                                            fontSize: "14px",
-                                            fontWeight: 700,
-                                            color: "var(--primary)",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: "8px",
+                                            flexWrap: "wrap",
                                             marginBottom: "8px",
                                         }}>
-                                            ₦{item.product.price.toLocaleString()}
+                                            <span style={{
+                                                fontSize: "14px",
+                                                fontWeight: 700,
+                                                color: isUnavailable ? "var(--text-muted)" : "var(--primary)",
+                                                textDecoration: isUnavailable ? "line-through" : "none",
+                                            }}>
+                                                ₦{item.product.price.toLocaleString()}
+                                            </span>
+                                            {isUnavailable && (
+                                                <span style={{
+                                                    padding: "2px 7px",
+                                                    borderRadius: "9999px",
+                                                    fontSize: "10px",
+                                                    fontWeight: 700,
+                                                    backgroundColor: "rgba(239, 68, 68, 0.12)",
+                                                    color: "#EF4444",
+                                                    border: "1px solid rgba(239, 68, 68, 0.25)",
+                                                }}>
+                                                    {unavailableLabel}
+                                                </span>
+                                            )}
                                         </div>
 
-                                        {/* Quantity Controls */}
+                                        {!isUnavailable && item.adjustedFromStock && (
+                                            <p style={{
+                                                fontSize: "11px",
+                                                fontWeight: 600,
+                                                color: "#D97706",
+                                                margin: "0 0 6px 0",
+                                            }}>
+                                                Adjusted to max available ({item.product.stockQuantity})
+                                            </p>
+                                        )}
+
+                                        {/* Quantity Controls or Remove */}
+                                        {isUnavailable ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => removeFromCart(item.product.id)}
+                                                style={{
+                                                    padding: "5px 10px",
+                                                    borderRadius: "6px",
+                                                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                                                    backgroundColor: "rgba(239, 68, 68, 0.1)",
+                                                    color: "#EF4444",
+                                                    fontSize: "11px",
+                                                    fontWeight: 700,
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                Remove from Cart
+                                            </button>
+                                        ) : (
                                         <div style={{
                                             display: "flex",
                                             alignItems: "center",
@@ -226,15 +340,18 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                                 {item.quantity}
                                             </span>
                                             <button
-                                                onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                                                onClick={() => !isAtStockLimit && updateQuantity(item.product.id, item.quantity + 1)}
+                                                disabled={isAtStockLimit}
+                                                title={isAtStockLimit ? `Max available (${item.product.stockQuantity})` : "Add one more"}
                                                 style={{
                                                     width: "24px",
                                                     height: "24px",
                                                     borderRadius: "4px",
                                                     border: "1px solid var(--border)",
                                                     backgroundColor: "var(--bg)",
-                                                    color: "var(--text)",
-                                                    cursor: "pointer",
+                                                    color: isAtStockLimit ? "var(--text-muted)" : "var(--text)",
+                                                    cursor: isAtStockLimit ? "not-allowed" : "pointer",
+                                                    opacity: isAtStockLimit ? 0.45 : 1,
                                                     display: "flex",
                                                     alignItems: "center",
                                                     justifyContent: "center",
@@ -263,9 +380,11 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                                 </svg>
                                             </button>
                                         </div>
+                                        )}
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
 
                         {/* Footer */}
@@ -294,32 +413,56 @@ export default function MiniCart({ isOpen, onClose }: MiniCartProps) {
                                     ₦{totalAmount.toLocaleString()}
                                 </span>
                             </div>
-                            <Link
-                                href="/checkout"
-                                onClick={onClose}
-                                style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    gap: "8px",
-                                    width: "100%",
-                                    padding: "12px",
-                                    borderRadius: "8px",
-                                    backgroundColor: "var(--primary)",
-                                    color: "white",
-                                    fontWeight: 700,
-                                    fontSize: "14px",
-                                    textDecoration: "none",
-                                    transition: "background 0.15s",
-                                }}
-                                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--primary-hover)")}
-                                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "var(--primary)")}
-                            >
-                                Proceed to Checkout
-                                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17 8l4 4m0 0l-4 4m4-4H3" />
-                                </svg>
-                            </Link>
+                            {hasUnavailableItems || items.every((i) => Boolean(i.unavailableReason)) ? (
+                                <button
+                                    type="button"
+                                    disabled
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: "8px",
+                                        width: "100%",
+                                        padding: "12px",
+                                        borderRadius: "8px",
+                                        backgroundColor: "var(--border)",
+                                        color: "var(--text-muted)",
+                                        fontWeight: 700,
+                                        fontSize: "13px",
+                                        border: "none",
+                                        cursor: "not-allowed",
+                                    }}
+                                >
+                                    {isValidating ? "Checking availability..." : "Remove unavailable items to checkout"}
+                                </button>
+                            ) : (
+                                <Link
+                                    href="/checkout"
+                                    onClick={onClose}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: "8px",
+                                        width: "100%",
+                                        padding: "12px",
+                                        borderRadius: "8px",
+                                        backgroundColor: "var(--primary)",
+                                        color: "white",
+                                        fontWeight: 700,
+                                        fontSize: "14px",
+                                        textDecoration: "none",
+                                        transition: "background 0.15s",
+                                    }}
+                                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--primary-hover)")}
+                                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "var(--primary)")}
+                                >
+                                    Proceed to Checkout
+                                    <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                                    </svg>
+                                </Link>
+                            )}
                         </div>
                     </>
                 )}

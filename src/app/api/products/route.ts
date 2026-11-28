@@ -5,10 +5,15 @@ import { requireAdminSession } from "@/lib/auth";
 
 import { normaliseCategory } from "@/lib/data";
 
-// GET /api/products - Fetch all products (public)
-export async function GET() {
+// GET /api/products - Fetch listed products (or all products when includeUnlisted=true as admin)
+export async function GET(request: Request) {
     try {
+        const { searchParams } = new URL(request.url);
+        const includeUnlisted = searchParams.get("includeUnlisted") === "true";
+        const isAdmin = includeUnlisted ? (await requireAdminSession()) === null : false;
+
         const products = await prisma.product.findMany({
+            where: includeUnlisted && isAdmin ? undefined : { isListed: true },
             orderBy: { createdAt: 'desc' }
         });
 
@@ -32,7 +37,7 @@ export async function POST(request: Request) {
 
     try {
         const body = await request.json();
-        const { name, description, price, category, status, media, stockQuantity, featured, limitedTimeDeal } = body;
+        const { name, description, price, category, status, media, stockQuantity, featured, limitedTimeDeal, isListed } = body;
 
         if (!name || !description || !category || price === undefined) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -62,6 +67,7 @@ export async function POST(request: Request) {
                 stockQuantity: parsedStock,
                 featured: Boolean(featured),
                 limitedTimeDeal: Boolean(limitedTimeDeal),
+                isListed: isListed !== undefined ? Boolean(isListed) : true,
             }
         });
 

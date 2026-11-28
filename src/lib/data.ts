@@ -29,6 +29,7 @@ export const getProducts = async () => {
     noStore();
     try {
         const products = await prisma.product.findMany({
+            where: { isListed: true },
             orderBy: { createdAt: 'desc' }
         });
         return products.map(parseProduct);
@@ -44,7 +45,7 @@ export const getProductById = async (id: string | number) => {
         const product = await prisma.product.findUnique({
             where: { id: Number(id) }
         });
-        if (!product) return null;
+        if (!product || !product.isListed) return null;
         return parseProduct(product);
     } catch (error) {
         console.error("Error fetching product by id:", error);
@@ -56,7 +57,7 @@ export const getFeaturedProducts = async () => {
     noStore();
     try {
         const products = await prisma.product.findMany({
-            where: { featured: true },
+            where: { featured: true, isListed: true },
             take: 4,
             orderBy: { createdAt: 'desc' }
         });
@@ -71,7 +72,7 @@ export const getPreOrderProducts = async () => {
     noStore();
     try {
         const products = await prisma.product.findMany({
-            where: { status: 'PRE_ORDER' },
+            where: { status: 'PRE_ORDER', isListed: true },
             orderBy: { createdAt: 'desc' }
         });
         return products.map(parseProduct);
@@ -85,7 +86,7 @@ export const getLatestProducts = async (limit: number = 8) => {
     noStore();
     try {
         const products = await prisma.product.findMany({
-            where: { status: 'IN_STOCK', featured: false },
+            where: { status: 'IN_STOCK', featured: false, isListed: true },
             take: limit,
             orderBy: { createdAt: 'desc' }
         });
@@ -94,6 +95,7 @@ export const getLatestProducts = async (limit: number = 8) => {
             const extras = await prisma.product.findMany({
                 where: {
                     status: 'IN_STOCK',
+                    isListed: true,
                     id: { notIn: products.map(p => p.id) }
                 },
                 take: limit - products.length,
@@ -112,7 +114,7 @@ export const getLimitedTimeDeals = async (limit: number = 8) => {
     noStore();
     try {
         const products = await prisma.product.findMany({
-            where: { limitedTimeDeal: true },
+            where: { limitedTimeDeal: true, isListed: true },
             take: limit,
             orderBy: { createdAt: 'desc' }
         });
@@ -127,7 +129,7 @@ export const getBestSellers = async (limit: number = 8) => {
     noStore();
     try {
         const products = await prisma.product.findMany({
-            where: { status: 'IN_STOCK' },
+            where: { status: 'IN_STOCK', isListed: true },
             take: limit,
             orderBy: { createdAt: 'desc' }
         });

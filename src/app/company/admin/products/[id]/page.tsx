@@ -28,6 +28,7 @@ export default function EditProduct({ params }: { params: Promise<{ id: string }
         stockQuantity: "10",
         featured: false,
         limitedTimeDeal: false,
+        isListed: true,
     });
 
     const CATEGORIES = [
@@ -137,6 +138,7 @@ export default function EditProduct({ params }: { params: Promise<{ id: string }
                     stockQuantity: data.stockQuantity.toString(),
                     featured: data.featured || false,
                     limitedTimeDeal: data.limitedTimeDeal || false,
+                    isListed: data.isListed ?? true,
                 });
                 setMediaItems(data.media || []);
             }
@@ -1054,6 +1056,57 @@ export default function EditProduct({ params }: { params: Promise<{ id: string }
                                     <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "3px", margin: 0 }}>
                                         Promotional tagging & spotlight placement
                                     </p>
+                                </div>
+
+                                {/* Listed on Storefront Toggle */}
+                                <div
+                                    onClick={() => setFormData(prev => ({ ...prev, isListed: !prev.isListed }))}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        padding: "12px 14px",
+                                        borderRadius: "12px",
+                                        border: formData.isListed ? "1px solid rgba(22, 163, 74, 0.45)" : "1px solid rgba(245, 158, 11, 0.45)",
+                                        backgroundColor: formData.isListed ? "rgba(22, 163, 74, 0.06)" : "rgba(245, 158, 11, 0.08)",
+                                        cursor: "pointer",
+                                        transition: "all 0.15s ease"
+                                    }}
+                                >
+                                    <div>
+                                        <p style={{ fontSize: "13px", fontWeight: "700", color: "var(--text)", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                                            <span style={{ color: formData.isListed ? "#16A34A" : "#D97706" }}>{formData.isListed ? "●" : "○"}</span>
+                                            <span>{formData.isListed ? "Listed on Storefront" : "Unlisted (Hidden)"}</span>
+                                        </p>
+                                        <p style={{ fontSize: "11px", color: "var(--text-muted)", margin: "2px 0 0 0" }}>
+                                            {formData.isListed ? "Visible to customers and purchasable at checkout" : "Hidden from storefront and blocked at checkout"}
+                                        </p>
+                                    </div>
+                                    <div
+                                        style={{
+                                            width: "40px",
+                                            height: "22px",
+                                            borderRadius: "9999px",
+                                            backgroundColor: formData.isListed ? "#16A34A" : "var(--border)",
+                                            position: "relative",
+                                            transition: "background-color 0.2s ease",
+                                            flexShrink: 0
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                width: "18px",
+                                                height: "18px",
+                                                borderRadius: "9999px",
+                                                backgroundColor: "#FFFFFF",
+                                                position: "absolute",
+                                                top: "2px",
+                                                left: formData.isListed ? "20px" : "2px",
+                                                transition: "left 0.2s ease",
+                                                boxShadow: "0 1px 3px rgba(0, 0, 0, 0.2)"
+                                            }}
+                                        />
+                                    </div>
                                 </div>
 
                                 {/* Featured Toggle */}

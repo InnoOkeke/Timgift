@@ -105,6 +105,7 @@ export default function ProductDetailPage() {
     }
 
     const isInStock = product.status === 'IN_STOCK';
+    const isOutOfStock = isInStock && product.stockQuantity <= 0;
 
     return (
         <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg)' }}>
@@ -183,17 +184,27 @@ export default function ProductDetailPage() {
                                             borderRadius: '20px',
                                             fontSize: '12px',
                                             fontWeight: 600,
-                                            backgroundColor: isInStock ? 'rgba(34, 197, 94, 0.1)' : 'rgba(234, 179, 8, 0.1)',
-                                            color: isInStock ? '#22C55E' : '#EAB308',
-                                            border: `1px solid ${isInStock ? 'rgba(34, 197, 94, 0.2)' : 'rgba(234, 179, 8, 0.2)'}`,
+                                            backgroundColor: isOutOfStock
+                                                ? 'rgba(239, 68, 68, 0.1)'
+                                                : isInStock
+                                                ? 'rgba(34, 197, 94, 0.1)'
+                                                : 'rgba(234, 179, 8, 0.1)',
+                                            color: isOutOfStock ? '#EF4444' : isInStock ? '#22C55E' : '#EAB308',
+                                            border: `1px solid ${
+                                                isOutOfStock
+                                                    ? 'rgba(239, 68, 68, 0.25)'
+                                                    : isInStock
+                                                    ? 'rgba(34, 197, 94, 0.2)'
+                                                    : 'rgba(234, 179, 8, 0.2)'
+                                            }`,
                                         }}>
                                             <span style={{
                                                 width: '6px',
                                                 height: '6px',
                                                 borderRadius: '50%',
-                                                backgroundColor: isInStock ? '#22C55E' : '#EAB308',
+                                                backgroundColor: isOutOfStock ? '#EF4444' : isInStock ? '#22C55E' : '#EAB308',
                                             }} />
-                                            {isInStock ? 'In Stock' : 'Pre-Order'}
+                                            {isOutOfStock ? 'Out of Stock' : isInStock ? 'In Stock' : 'Pre-Order'}
                                         </span>
                                     </div>
 
@@ -377,6 +388,38 @@ export default function ProductDetailPage() {
                                                 );
                                             })()}
                                         </>
+                                    ) : isOutOfStock ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                            <div style={{
+                                                padding: '14px 16px',
+                                                borderRadius: '12px',
+                                                backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                                                border: '1px solid rgba(239, 68, 68, 0.25)',
+                                                color: '#EF4444',
+                                                fontSize: '13px',
+                                                fontWeight: 600,
+                                                lineHeight: 1.5,
+                                            }}>
+                                                This item is currently out of stock. Please remove it from your cart before checking out.
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => removeFromCart(product!.id)}
+                                                style={{
+                                                    width: '100%',
+                                                    padding: '16px 28px',
+                                                    fontSize: '15px',
+                                                    fontWeight: 700,
+                                                    backgroundColor: '#EF4444',
+                                                    color: 'white',
+                                                    border: 'none',
+                                                    borderRadius: '14px',
+                                                    cursor: 'pointer',
+                                                }}
+                                            >
+                                                Remove from Cart
+                                            </button>
+                                        </div>
                                     ) : (
                                         <>
                                             {/* In-cart: qty controls + subtotal */}
